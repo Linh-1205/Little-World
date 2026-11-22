@@ -666,26 +666,77 @@ function openBgmForm() {
   $('form', m.el).prepend(h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Tải nhạc từ máy'), input, info));
 }
 function bgmSrc() { return S.settings.bgm_key ? mu(S.settings.bgm_key) : S.settings.bgm_url || ''; }
+/* ───── nhạc nền: tự phát khi vào web, âm lượng nhỏ, hiệu ứng lofi ───── */
+const BGM_VOL = 0.22; // nhỏ để không át tiếng nói
+let bgmFx = null, bgmFade = 0;
+const bgmWanted = () => { try { return localStorage.getItem('lw_bgm') !== '0'; } catch { return true; } };
+
+// lofi: cắt bớt âm cao (ấm, hơi "đục"), nhấn âm trầm nhẹ, thêm tiếng xào xạc của đĩa than
+function setupFx(a) {
+  if (bgmFx) { bgmFx.ctx.state === 'suspended' && bgmFx.ctx.resume().catch(() => {}); return; }
+  // nhạc từ trang khác không qua được bộ lọc (trình duyệt chặn), chỉ file đã tải lên mới dùng được
+  if (!S.settings.bgm_key) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const src = ctx.createMediaElementSource(a);
+    const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 3200; low.Q.value = 0.6;
+    const warm = ctx.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 220; warm.gain.value = 3;
+    const out = ctx.createGain(); out.gain.value = 1;
+    src.connect(low); low.connect(warm); warm.connect(out); out.connect(ctx.destination);
+    // tiếng đĩa than: nền xào xạc rất nhỏ + vài tiếng lụp bụp thưa
+    const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * 0.35 + (Math.random() < 0.0004 ? (Math.random() * 2 - 1) * 2.2 : 0);
+    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500; bp.Q.value = 0.5;
+    const ng = ctx.createGain(); ng.gain.value = 0.02;
+    noise.connect(bp); bp.connect(ng); ng.connect(ctx.destination); noise.start();
+    bgmFx = { ctx, ng };
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  } catch { bgmFx = null; }
+}
+function fadeTo(a, v, ms = 1800) {
+  cancelAnimationFrame(bgmFade);
+  const v0 = a.volume, t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); a.volume = v0 + (v - v0) * k; if (k < 1) bgmFade = requestAnimationFrame(step); };
+  bgmFade = requestAnimationFrame(step);
+}
+function playBgm(a) {
+  a.volume = 0;
+  return a.play().then(() => { fadeTo(a, BGM_VOL); if (bgmFx) { bgmFx.ng.gain.value = 0.02; } });
+}
 function initBgm(force) {
   const a = $('#bgm');
   const src = bgmSrc();
   if (force || a.dataset.src !== src) { a.pause(); a.dataset.src = src; if (src) a.src = src; else a.removeAttribute('src'); }
+  a.volume = BGM_VOL;
   $('#bgmBtn').classList.remove('playing');
   $('#bgmBtn').hidden = !src;
   if (!a.dataset.bound) {
     a.dataset.bound = '1';
     a.addEventListener('play', () => $('#bgmBtn').classList.add('playing'));
     a.addEventListener('pause', () => $('#bgmBtn').classList.remove('playing'));
-    // trình duyệt chặn tự phát: thử lại ở lần chạm đầu tiên nếu lần trước đang bật
-    document.addEventListener('pointerdown', () => { if (bgmSrc() && localStorage.getItem('lw_bgm') === '1' && a.paused && !a.dataset.user) a.play().catch(() => {}); }, { once: true });
+    // trình duyệt chỉ cho phát tiếng sau lần chạm đầu tiên: chờ chạm/bấm phím rồi tự phát
+    const evs = ['pointerdown', 'keydown', 'touchend', 'click'];
+    const onGesture = (ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('#bgmBtn')) return;
+      if (!bgmSrc() || !bgmWanted()) return;
+      setupFx(a);
+      if (a.paused) playBgm(a).then(() => evs.forEach((e) => document.removeEventListener(e, onGesture, true))).catch(() => {});
+      else evs.forEach((e) => document.removeEventListener(e, onGesture, true));
+    };
+    evs.forEach((e) => document.addEventListener(e, onGesture, true));
   }
+  // thử phát ngay khi vào web (một số trình duyệt cho phép), nếu bị chặn thì chờ lần chạm đầu
+  if (src && bgmWanted() && a.paused) { a.preload = 'auto'; playBgm(a).catch(() => {}); }
 }
 function toggleBgm() {
   const a = $('#bgm');
-  a.dataset.user = '1';
   if (!bgmSrc()) return openBgmForm();
-  if (a.paused) a.play().then(() => { try { localStorage.setItem('lw_bgm', '1'); } catch {} }).catch(() => toast('Không phát được nhạc này, thử nguồn khác nhé.'));
-  else { a.pause(); try { localStorage.setItem('lw_bgm', '0'); } catch {} }
+  setupFx(a);
+  if (a.paused) playBgm(a).then(() => { try { localStorage.setItem('lw_bgm', '1'); } catch {} }).catch(() => toast('Không phát được nhạc này, thử nguồn khác nhé.'));
+  else { cancelAnimationFrame(bgmFade); a.pause(); try { localStorage.setItem('lw_bgm', '0'); } catch {} }
 }
 
 /* ═════ 06 · SPECIAL DAYS ═════ */
