@@ -115,6 +115,7 @@ const NB = (() => {
     frame.classList.toggle('spread', spread);
     frame.style.setProperty('--nb-ch', M.ch + 'px');
     view.style.setProperty('--nb-ch', M.ch + 'px');
+    view.style.setProperty('--nb-cw', M.cw + 'px');
     const n = Math.floor((H - 40) / 26);
     if (rings.childElementCount !== n) rings.replaceChildren(...Array.from({ length: n }, () => h('i')));
   }
@@ -134,6 +135,13 @@ const NB = (() => {
   function relayout(s, force) {
     const { px, py, cw, ch, pw } = M;
     s.flow.style.cssText = `left:${px}px;top:${py}px;width:${cw}px;height:${ch}px;column-width:${cw}px;column-gap:${2 * px}px`;
+    // trang viết chèn giữa kỷ niệm: ép đúng bề rộng cột và canh lại nếu trình duyệt đặt lệch khỏi lề
+    s.flow.querySelectorAll('.note-pg').forEach((n) => {
+      n.style.translate = '';
+      const k = Math.round(n.offsetLeft / pw);
+      const d = k * pw - n.offsetLeft;
+      if (Math.abs(d) > 0.5) n.style.translate = d + 'px 0';
+    });
     s.N = Math.max(1, Math.round((s.flow.scrollWidth + 2 * px) / pw));
     // chỉ dựng lại trang tự do khi kích thước hoặc số trang thật sự đổi (tránh làm mất cú bấm chuột)
     const sig = [M.W, M.H, M.pw, M.px, s.N].join('|');

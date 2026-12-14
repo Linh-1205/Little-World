@@ -173,16 +173,16 @@ input[type=file]{padding:.6em}
 .pol:nth-child(4n)::after{background:var(--sand)}
 
 /* lightbox */
-.lb{position:fixed;inset:0;z-index:70;background:var(--navy2);display:grid;grid-template-rows:auto 1fr auto;opacity:0;transition:opacity .3s}
+.lb{position:fixed;inset:0;z-index:70;background:var(--navy2);display:grid;grid-template-rows:auto minmax(0,1fr) auto;opacity:0;transition:opacity .3s;overflow:hidden}
 .lb.in{opacity:1}
 .lb .top,.lb .bot{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:14px 18px;color:#fff;flex-wrap:wrap}
-.lb .stage{display:grid;place-items:center;padding:0 54px;min-height:0;position:relative}
-.lb .stage img,.lb .stage video{max-height:100%;max-width:100%;object-fit:contain;border-radius:8px;animation:fadeup .4s var(--ease)}
+.lb .stage{display:grid;place-items:center;padding:0 54px;min-height:0;min-width:0;position:relative;overflow:hidden}
+.lb .stage img,.lb .stage video{width:auto;height:auto;max-width:100%;max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);object-fit:contain;border-radius:8px;animation:fadeup .4s var(--ease)}
 .lb .nv{position:absolute;top:50%;translate:0 -50%;width:44px;height:44px;border-radius:50%;border:1px solid var(--sky3);background:var(--navy1);color:#fff;font-size:1.3rem}
 .lb .nv.l{left:8px}.lb .nv.r{right:8px}
 .lb .cap{font-family:var(--hand);font-size:1.5rem}
 .lb .btn.ghost{color:var(--ink)}
-@media(max-width:560px){.lb .stage{padding:0 8px}.lb .nv{top:auto;bottom:-4px;translate:0}}
+@media(max-width:560px){.lb .stage{padding:0 8px}.lb .nv{top:auto;bottom:-4px;translate:0}.lb .stage img,.lb .stage video{max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px)}}
 
 /* love letters */
 .env-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:22px}
@@ -501,7 +501,7 @@ input[type=file]{padding:.6em}
 .pol-add{font-size:.78rem;color:var(--rose3);background:none;border:1px dashed var(--p4);border-radius:999px;padding:.3em .9em;justify-self:center;cursor:pointer}
 .pol-add:hover{background:var(--p1)}
 .pol-add.on{border-style:solid;border-color:transparent;color:var(--ink2);cursor:default}
-.note-pg{break-before:column;break-after:column;break-inside:avoid;display:flex;flex-direction:column;gap:8px;height:calc(var(--nb-ch,520px) - 2px);overflow:hidden}
+.note-pg{box-sizing:border-box;width:var(--nb-cw,100%);max-width:100%;break-before:column;break-after:column;break-inside:avoid;display:flex;flex-direction:column;gap:8px;height:calc(var(--nb-ch,520px) - 2px);overflow:hidden}
 .note-h{font-family:var(--hand);font-size:1.35rem;line-height:32px;color:var(--ink)}
 .note-ta{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;background:repeating-linear-gradient(transparent 0 31px,var(--p3) 31px 32px);background-attachment:local;font:500 21px/32px "Cormorant Garamond","Playfair Display",Georgia,serif;color:var(--ink);padding:0}
 .note-ta::placeholder{color:var(--ink2);opacity:.7}
@@ -509,3 +509,5 @@ input[type=file]{padding:.6em}
 .dp-list{display:grid;gap:6px;max-height:50vh;overflow:auto;margin:10px 0}
 .dp-row label{display:inline}
 .nb-bar .btn:disabled{opacity:.4;pointer-events:none}
+.note-ta{padding:0 2px}
+.note-h{padding:0 2px}
