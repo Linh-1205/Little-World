@@ -72,6 +72,13 @@ function cleanNotebook(d) {
     }
     out.pages.push({ photos });
   }
+  // trang viết chèn cạnh từng kỷ niệm: { "<id kỷ niệm>": "lời viết" }
+  out.notes = {};
+  if (d?.notes && typeof d.notes === 'object') {
+    for (const [k, v] of Object.entries(d.notes).slice(0, 300)) {
+      if (/^\d{1,10}$/.test(k) && typeof v === 'string') out.notes[k] = v.slice(0, 5000);
+    }
+  }
   return out;
 }
 const nbKeys = (d) => (d?.pages || []).flatMap((p) => (p.photos || []).map((x) => x.key));
@@ -354,8 +361,7 @@ async function handle(request, env, url, parts) {
     if (old) {
       let prev = [];
       try { prev = nbKeys(JSON.parse(old.data)); } catch {}
-      const keep = new Set(nbKeys(data));
-      await dropMedia(env, ...prev.filter((k) => !keep.has(k)));
+      // không xoá ảnh ngay: còn có thể bấm Hoàn tác để lấy lại trang vừa xoá
     }
     return json({ ok: true });
   }

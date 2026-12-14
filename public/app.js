@@ -120,6 +120,7 @@ function buildShell() {
   $('#menuBtn').addEventListener('click', () => links.classList.toggle('open'));
   document.addEventListener('pointerdown', (e) => !e.target.closest('#links,#menuBtn') && links.classList.remove('open'));
   NB.build($('#sections'), SECTIONS);
+  NB.onNotes((id) => id === 'memories' && renderMemories());
   const hp = $('.hero-photo');
   hp.append(h('span', { class: 'cv tl' }, Deco.cluster()), h('span', { class: 'cv br' }, Deco.cluster()));
   $('#setBtn').addEventListener('click', openSettings);
@@ -152,6 +153,7 @@ function observeReveals() {
 }
 
 function renderAll() {
+  NB.load(S.notebook);
   renderHero();
   renderStory();
   renderMemories();
@@ -161,7 +163,6 @@ function renderAll() {
   renderBucket();
   renderLittle();
   renderSurprise();
-  NB.load(S.notebook);
   observeReveals();
   route();
 }
@@ -309,16 +310,31 @@ function renderMemories() {
   list.forEach((m) => (groups[m.date.slice(0, 7)] ||= []).push(m));
   Object.keys(groups).forEach((k) => {
     grid.push(h('div', { class: 'mhead reveal' }, `Tháng ${+k.slice(5)}, ${k.slice(0, 4)}`, h('small', null, `${groups[k].length} kỷ niệm`)));
-    grid.push(
-      h('div', { class: 'pol-grid' }, groups[k].map((m) => {
-        const i = list.indexOf(m);
-        const media = m.media_type === 'video' ? h('video', { src: mu(m.media_key) + '#t=0.1', muted: true, playsinline: true, preload: 'metadata' }) : h('img', { src: mu(m.media_key), alt: m.caption || 'Kỷ niệm', loading: 'lazy' });
-        return h('button', { class: 'pol reveal', style: { '--r': seedRot(m.id) + 'deg' }, onclick: () => lightbox(list.map(memItem), i) },
+    // mỗi kỷ niệm có nút chèn trang viết; trang viết nằm ngay sau kỷ niệm đó
+    let seg = [];
+    const flush = () => { if (seg.length) grid.push(h('div', { class: 'pol-grid' }, seg)); seg = []; };
+    groups[k].forEach((m) => {
+      const i = list.indexOf(m);
+      const media = m.media_type === 'video' ? h('video', { src: mu(m.media_key) + '#t=0.1', muted: true, playsinline: true, preload: 'metadata' }) : h('img', { src: mu(m.media_key), alt: m.caption || 'Kỷ niệm', loading: 'lazy' });
+      const note = NB.getNote('memories', String(m.id));
+      seg.push(h('div', { class: 'pol-wrap' },
+        h('button', { class: 'pol reveal', style: { '--r': seedRot(m.id) + 'deg' }, onclick: () => lightbox(list.map(memItem), i) },
           h('div', { class: 'im', style: m.w && m.h ? { aspectRatio: `${m.w}/${m.h}` } : {} }, media, m.media_type === 'video' ? h('span', { class: 'play' }, '▶') : null),
           h('div', { class: 'cap' }, m.caption || ''),
-          h('div', { class: 'meta' }, h('span', null, fmtShort(m.date)), m.tag ? h('span', null, m.tag) : null));
-      })),
-    );
+          h('div', { class: 'meta' }, h('span', null, fmtShort(m.date)), m.tag ? h('span', null, m.tag) : null)),
+        note == null ? h('button', { class: 'pol-add', type: 'button', onclick: () => { NB.setNote('memories', String(m.id), ''); renderMemories(); setTimeout(() => document.querySelector(`.nb-chap.on .note-ta[data-id="${m.id}"]`)?.focus(), 80); } }, '＋ Chèn trang viết') : h('span', { class: 'pol-add on' }, 'Có trang viết bên dưới')));
+      if (note != null) {
+        flush();
+        const ta = h('textarea', { class: 'note-ta', 'data-id': String(m.id), maxlength: 5000, placeholder: 'Viết những điều bạn muốn nói về kỷ niệm này…', 'aria-label': 'Trang viết về kỷ niệm' });
+        ta.defaultValue = note; ta.value = note;
+        ta.addEventListener('input', () => NB.setNote('memories', String(m.id), ta.value, true));
+        grid.push(h('section', { class: 'note-pg' },
+          h('div', { class: 'note-h' }, h('b', null, 'Về kỷ niệm ngày ' + fmtShort(m.date)), m.caption ? h('span', { class: 'muted' }, ` · ${m.caption}`) : null),
+          ta,
+          h('button', { class: 'link-btn', type: 'button', onclick: () => { NB.setNote('memories', String(m.id), null); renderMemories(); } }, 'Bỏ trang viết này')));
+      }
+    });
+    flush();
   });
   b.replaceChildren(
     h('div', { class: 'filters' }, h('div', { class: 'row' }, day, mon, q), tags.length ? h('div', { class: 'chips' }, chip('', 'Tất cả'), tags.map((x) => chip(x, x))) : null,

@@ -15,7 +15,8 @@ const NB = (() => {
   let order = [];
   let active = null;
   let M = {};
-  let frame, view, rings, indic, prevB, nextB, area, saveNote, bar, photoBar;
+  let frame, view, rings, indic, prevB, nextB, area, saveNote, bar, photoBar, undoB, redoB;
+  let notesCb = null;
   let raf = 0;
 
   let tapAt = null, turning = false, chCb = null, shown = false;
@@ -52,6 +53,9 @@ const NB = (() => {
       h('div', { class: 'nb-bar-l' },
         h('button', { class: 'btn ghost sm', type: 'button', onclick: pickPhoto }, '＋ Dán ảnh'),
         h('button', { class: 'btn ghost sm', type: 'button', onclick: addPage }, '＋ Thêm trang'),
+        h('button', { class: 'btn ghost sm', type: 'button', onclick: pickDelete }, 'Xoá trang…'),
+        undoB = h('button', { class: 'btn ghost sm', type: 'button', onclick: () => undo(), title: 'Hoàn tác (Ctrl+Z)' }, '↶ Hoàn tác'),
+        redoB = h('button', { class: 'btn ghost sm', type: 'button', onclick: () => redo(), title: 'Làm lại (Ctrl+Shift+Z)' }, '↷ Làm lại'),
       ),
       h('div', { class: 'nb-bar-r' }, saveNote, indic),
     );
@@ -85,6 +89,11 @@ const NB = (() => {
     document.addEventListener('keydown', (e) => {
       if ($('#book')?.hidden || !active || document.querySelector('.overlay')) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+      const el = document.activeElement;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (!typing || el === area || el?.classList?.contains('note-ta'))) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' || k === 'y') { e.preventDefault(); (k === 'y' || e.shiftKey) ? redo() : undo(); return; }
+      }
       if (!typing && e.key === 'ArrowLeft') turn(-1);
       else if (!typing && e.key === 'ArrowRight') turn(1);
       else if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && st[active]?.sel) removePhoto(st[active], st[active].sel);
@@ -104,6 +113,8 @@ const NB = (() => {
     const py = 30;
     M = { W: Wd, H, spread, pw, px, py, cw: pw - 2 * px, ch: H - 2 * py, per: spread ? 2 : 1 };
     frame.classList.toggle('spread', spread);
+    frame.style.setProperty('--nb-ch', M.ch + 'px');
+    view.style.setProperty('--nb-ch', M.ch + 'px');
     const n = Math.floor((H - 40) / 26);
     if (rings.childElementCount !== n) rings.replaceChildren(...Array.from({ length: n }, () => h('i')));
   }
@@ -140,6 +151,7 @@ const NB = (() => {
     const T = total(s), a = s.cur * M.per + 1, b = Math.min(T, a + M.per - 1);
     indic.textContent = `${s.title} · ` + (M.per === 2 && b > a ? `trang ${a}–${b} / ${T}` : `trang ${a} / ${T}`);
     const k = order.indexOf(s.id);
+    updHist();
     prevB.disabled = k === 0 && s.cur <= 0;
     nextB.disabled = k === order.length - 1 && s.cur >= spreads(s) - 1;
   }
@@ -290,7 +302,7 @@ const NB = (() => {
       const el = h('div', { class: 'nb-fp', style: { left: (s.N + i) * M.pw + 'px', width: M.pw + 'px', height: M.H + 'px' } },
         h('div', { class: 'nb-rule', style: { left: M.px + 'px', right: M.px + 'px', top: M.py + 'px', height: Math.floor(M.ch / LINE) * LINE + 'px' } }),
         h('div', { class: 'nb-txt' }),
-        h('button', { class: 'nb-fp-x', type: 'button', title: 'Xoá trang này', 'aria-label': 'Xoá trang này', onclick: () => delPage(s, i) }, '✕'),
+        h('button', { class: 'nb-fp-x', type: 'button', title: 'Xoá trang này', 'aria-label': 'Xoá trang này', onclick: () => removePages(s, [i]) }, '✕'),
         h('span', { class: 'nb-fp-n' }, String(s.N + i + 1)),
       );
       el.addEventListener('pointerdown', (e) => {
@@ -561,7 +573,9 @@ const NB = (() => {
     const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
     const a0 = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
     let moved = false;
+    const before = snap(s);
     const onMove = (ev) => {
+      if (!moved) mark(s, before);
       moved = true;
       if (mode === 'size') {
         ph.w = Math.min(1, Math.max(0.12, o.w + (ev.clientX - o.sx) / M.pw));
@@ -612,6 +626,7 @@ const NB = (() => {
   async function removePhoto(s, id) {
     const [ph, pg] = findPhoto(s, id);
     if (!ph) return;
+    mark(s);
     pg.photos.splice(pg.photos.indexOf(ph), 1);
     s.sel = null;
     select(s, null);
@@ -625,7 +640,9 @@ const NB = (() => {
       src: mu(ph.key),
       onDone: async (blob, w, hh) => {
         try {
+          const before = snap(s);
           ph.key = await uploadBlob(blob);
+          mark(s, before);
           ph.ar = hh / w;
           s.pe.get(ph.id)?.querySelector('img')?.setAttribute('src', mu(ph.key));
           placePhoto(s.pe.get(ph.id), ph);
@@ -651,6 +668,7 @@ const NB = (() => {
       const first = s.cur * M.per;
       let idx = doc.pages.findIndex((_, i) => s.N + i >= first && s.N + i < first + M.per);
       if (idx < 0) idx = 0;
+      mark(s);
       const ph = { id: uid(), key, x: 0.22 + Math.random() * 0.12, y: 0.12 + Math.random() * 0.15, w: M.spread ? 0.42 : 0.5, ar: p.h / p.w, r: Math.round(rnd(-5, 5)), z: 0 };
       doc.pages[idx].photos.push(ph);
       buildFree(s);
@@ -668,6 +686,7 @@ const NB = (() => {
     if (!s) return;
     const doc = docOf(s.id);
     if (doc.pages.length >= MAX_PAGES) return toast('Đã đủ số trang tối đa của chương này');
+    mark(s);
     doc.pages.push({ photos: [] });
     buildFree(s);
     refresh(s);
@@ -675,14 +694,114 @@ const NB = (() => {
     save(s);
   }
 
-  async function delPage(s, i) {
+  /* ───── hoàn tác / làm lại ───── */
+  const hist = {}; // chương → { u: [], r: [] } (ảnh chụp trạng thái trang + chữ + trang viết)
+  const snap = (s) => { const d = docOf(s.id); return JSON.stringify({ text: d.text, pages: d.pages, notes: d.notes || {} }); };
+  function mark(s, str) {
+    const hh = (hist[s.id] ||= { u: [], r: [] });
+    hh.u.push(str || snap(s));
+    if (hh.u.length > 80) hh.u.shift();
+    hh.r.length = 0;
+    updHist();
+  }
+  function updHist() {
+    if (!undoB) return;
+    const hh = hist[active] || { u: [], r: [] };
+    undoB.disabled = !hh.u.length;
+    redoB.disabled = !hh.r.length;
+  }
+  function restore(s, str) {
+    const o = JSON.parse(str), d = docOf(s.id);
+    d.text = o.text || '';
+    d.pages = o.pages && o.pages.length ? o.pages : [{ photos: [] }];
+    d.notes = o.notes || {};
+    area.value = d.text;
+    s.sel = null;
+    select(s, null);
+    buildFree(s);
+    refresh(s);
+    notesCb && notesCb(s.id);
+    save(s);
+  }
+  function undo() {
+    const s = st[active], hh = s && hist[s.id];
+    if (!hh || !hh.u.length) return;
+    hh.r.push(snap(s));
+    restore(s, hh.u.pop());
+    updHist();
+  }
+  function redo() {
+    const s = st[active], hh = s && hist[s.id];
+    if (!hh || !hh.r.length) return;
+    hh.u.push(snap(s));
+    restore(s, hh.r.pop());
+    updHist();
+  }
+
+  /* ───── xoá trang ───── */
+  // bỏ đoạn chữ nằm trên trang i (chữ trang sau tự dồn lên)
+  function textRange(s, i) {
+    const first = (k) => (s.lines?.[k] || []).reduce((m, r) => Math.min(m, r.off), Infinity);
+    const a = first(i);
+    if (!Number.isFinite(a)) return null;
+    let b = docOf(s.id).text.length;
+    for (let k = i + 1; k < (s.lines || []).length; k++) { const f = first(k); if (Number.isFinite(f)) { b = f; break; } }
+    return [a, b];
+  }
+  function removePages(s, idxs) {
     const doc = docOf(s.id);
-    const has = doc.pages[i].photos.length;
-    if (!(await confirmBox(has ? 'Xoá trang này cùng những ảnh đã dán?' : 'Xoá trang trống này?'))) return;
-    doc.pages.splice(i, 1);
+    const list = [...new Set(idxs)].filter((i) => doc.pages[i]).sort((a, b) => b - a);
+    if (!list.length) return;
+    mark(s);
+    for (const i of list) {
+      const r = textRange(s, i);
+      if (r) doc.text = (doc.text.slice(0, r[0]) + doc.text.slice(r[1])).replace(/^\n+/, '');
+      doc.pages.splice(i, 1);
+      s.lines.splice(i, 1);
+    }
+    area.value = doc.text;
+    if (!doc.pages.length) doc.pages.push({ photos: [] });
     s.sel = null;
     buildFree(s);
     refresh(s);
+    save(s);
+    toast(list.length > 1 ? `Đã xoá ${list.length} trang. Bấm “Hoàn tác” nếu muốn lấy lại.` : 'Đã xoá trang. Bấm “Hoàn tác” nếu muốn lấy lại.', 3600);
+  }
+  // chọn những trang muốn xoá
+  function pickDelete() {
+    const s = st[active];
+    if (!s) return;
+    const doc = docOf(s.id);
+    if (!doc.pages.length) return toast('Chương này chưa có trang tự do nào để xoá');
+    const boxes = doc.pages.map((pg, i) => {
+      const cb = h('input', { type: 'checkbox', id: 'dp' + i });
+      const bits = [];
+      if (pg.photos.length) bits.push(pg.photos.length + ' ảnh');
+      if (s.lines?.[i]?.length) bits.push('có chữ');
+      if (!bits.length) bits.push('trống');
+      return { cb, row: h('div', { class: 'fld chk dp-row' }, cb, h('label', { for: 'dp' + i }, `Trang ${s.N + i + 1}`, h('small', { class: 'muted' }, ' · ' + bits.join(', ')))) };
+    });
+    const m = modal('Chọn trang để xoá', h('div', { class: 'confirm' },
+      h('p', { class: 'muted' }, 'Tích những trang muốn bỏ. Trang có chữ hoặc ảnh sẽ mất phần đó, nhưng vẫn hoàn tác được.'),
+      h('div', { class: 'dp-list' }, boxes.map((b) => b.row)),
+      h('div', { class: 'form-actions' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => m.close() }, 'Thôi'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { const sel = boxes.map((b, i) => (b.cb.checked ? i : -1)).filter((i) => i >= 0); m.close(); removePages(s, sel); } }, 'Xoá các trang đã chọn'))));
+  }
+
+  /* ───── trang viết chèn cạnh từng kỷ niệm ───── */
+  function getNote(id, key) { return docOf(id).notes?.[key]; }
+  function setNote(id, key, text, typing) {
+    const s = st[id], doc = docOf(id);
+    if (typing) {
+      if (!setNote.burst) mark(s);
+      clearTimeout(setNote.bt);
+      setNote.burst = true;
+      setNote.bt = setTimeout(() => (setNote.burst = false), 1200);
+    } else mark(s);
+    doc.notes ||= {};
+    if (text == null) delete doc.notes[key];
+    else doc.notes[key] = String(text).slice(0, 5000);
     save(s);
   }
 
@@ -690,6 +809,10 @@ const NB = (() => {
   function onType() {
     const s = st[active];
     const doc = docOf(s.id);
+    if (!onType.burst) mark(s);
+    clearTimeout(onType.bt);
+    onType.burst = true;
+    onType.bt = setTimeout(() => (onType.burst = false), 1200);
     doc.text = area.value;
     s.grew = false;
     cancelAnimationFrame(onType.raf);
@@ -740,7 +863,7 @@ const NB = (() => {
       order.forEach((id) => {
         if (st[id]?.dirty) return;
         const d = nb?.[id];
-        docs[id] = d && Array.isArray(d.pages) ? { text: d.text || '', pages: d.pages.map((p) => ({ photos: p.photos || [] })) } : docs[id] || { text: '', pages: [] };
+        docs[id] = d && Array.isArray(d.pages) ? { text: d.text || '', pages: d.pages.map((p) => ({ photos: p.photos || [] })), notes: d.notes || {} } : docs[id] || { text: '', pages: [] };
         if (!docs[id].pages.length) docs[id].pages = [{ photos: [] }, { photos: [] }];
       });
       schedule(true);
@@ -767,6 +890,9 @@ const NB = (() => {
       });
     },
     close() { shown = false; },
+    getNote, setNote,
+    onNotes(f) { notesCb = f; },
+    undo, redo,
     onChapter(f) { chCb = f; },
     schedule,
     flush,

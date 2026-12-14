@@ -495,3 +495,17 @@ input[type=file]{padding:.6em}
 .player-fb img{width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:8px}
 .player-fb p{margin-bottom:8px;font-size:.9rem}
 @media(max-width:560px){.player-fb{grid-template-columns:1fr}.player-fb img{width:100%}}
+
+/* trang viết chèn cạnh kỷ niệm */
+.pol-wrap{display:grid;gap:8px;break-inside:avoid}
+.pol-add{font-size:.78rem;color:var(--rose3);background:none;border:1px dashed var(--p4);border-radius:999px;padding:.3em .9em;justify-self:center;cursor:pointer}
+.pol-add:hover{background:var(--p1)}
+.pol-add.on{border-style:solid;border-color:transparent;color:var(--ink2);cursor:default}
+.note-pg{break-before:column;break-after:column;break-inside:avoid;display:flex;flex-direction:column;gap:8px;height:calc(var(--nb-ch,520px) - 2px);overflow:hidden}
+.note-h{font-family:var(--hand);font-size:1.35rem;line-height:32px;color:var(--ink)}
+.note-ta{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;background:repeating-linear-gradient(transparent 0 31px,var(--p3) 31px 32px);background-attachment:local;font:500 21px/32px "Cormorant Garamond","Playfair Display",Georgia,serif;color:var(--ink);padding:0}
+.note-ta::placeholder{color:var(--ink2);opacity:.7}
+.note-pg .link-btn{align-self:flex-start;font-size:.8rem}
+.dp-list{display:grid;gap:6px;max-height:50vh;overflow:auto;margin:10px 0}
+.dp-row label{display:inline}
+.nb-bar .btn:disabled{opacity:.4;pointer-events:none}
