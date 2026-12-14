@@ -39,7 +39,6 @@ const TABLES = {
     req: ['body'],
     order: 'id DESC',
     stamp: true,
-    enums: { kind: ['funny', 'nickname', 'moment', 'silly', 'like', 'secret'] },
   },
   surprises: {
     cols: ['kind', 'title', 'content', 'photo_key', 'unlock_at'],
@@ -210,6 +209,14 @@ async function handle(request, env, url, parts) {
 
   const me = await readSession(request, env);
   if (!me) return fail('Bạn cần đăng nhập', 401);
+
+  // dùng chung một mật mã: đổi mình là Người A hay Người B (không cần nhập lại mật mã)
+  if (a === 'switch' && method === 'POST') {
+    if (env.PASS_A !== env.PASS_B) return fail('Không đổi được', 403);
+    const { who } = await request.json().catch(() => ({}));
+    const w = who === 'B' ? 'B' : 'A';
+    return json({ ok: true, who: w }, 200, { 'set-cookie': cookie(await makeSession(env, w), url, SESSION_DAYS * 86400) });
+  }
 
   /* --- toàn bộ dữ liệu --- */
   if (a === 'data' && method === 'GET') {

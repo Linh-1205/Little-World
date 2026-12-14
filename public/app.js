@@ -30,7 +30,6 @@ const QUOTES = [
 ];
 const KIND_ICON = { birthday: '❋', anniversary: '♡', valentine: '♥\uFE0E', other: '✦' };
 const KIND_NAME = { birthday: 'Sinh nhật', anniversary: 'Kỷ niệm', valentine: 'Valentine', other: 'Ngày đặc biệt' };
-const LITTLE = { funny: ['✧', 'Câu nói hài hước'], nickname: ['❀', 'Biệt danh'], moment: ['✿', 'Khoảnh khắc đáng yêu'], silly: ['❋', 'Chuyện ngớ ngẩn'], like: ['♡', 'Điều thích ở nhau'], secret: ['✦', 'Chỉ hai mình hiểu'] };
 
 const nm = (w) => (w === 'A' ? S.settings.name_a || 'Người A' : S.settings.name_b || 'Người B');
 const partner = () => (S.me === 'A' ? 'B' : 'A');
@@ -52,6 +51,7 @@ async function boot() {
     return showGate('msg', e.message);
   }
   if (!me.ready) return showGate('msg', `Website chưa được cấu hình xong. Đang thiếu: ${(me.missing || []).join(', ') || 'không rõ'}. Vào Cloudflare → Worker → Settings để thêm (xem README).`);
+  S.shared = !!me.shared;
   if (!me.auth) return showGate(me.shared);
   enter();
 }
@@ -64,20 +64,14 @@ function showGate(shared, msg) {
     g.append(h('div', { class: 'gate-card glass', id: 'gateMsg' }, h('h1', null, 'Our Little World'), h('p', { class: 'muted' }, msg)));
     return;
   }
-  $('#whoPick').hidden = !shared;
+  $('#whoPick').hidden = true;
   $('#pw').value = '';
   $('#gateErr').textContent = '';
   setTimeout(() => $('#pw').focus(), 100);
 }
 
 function setupGate() {
-  let who = 'A';
-  $$('#whoPick button').forEach((b) =>
-    b.addEventListener('click', () => {
-      who = b.dataset.who;
-      $$('#whoPick button').forEach((x) => x.classList.toggle('on', x === b));
-    }),
-  );
+  const who = 'A';
   $('#gateForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#gateBtn');
@@ -203,7 +197,7 @@ function renderHero() {
   );
   // câu nói đổi theo mỗi lần truy cập (trộn thêm những điều mình đã viết)
   if (lastQuote < 0) {
-    const pool = [...QUOTES, ...S.little.filter((l) => l.kind === 'like' || l.kind === 'moment').map((l) => l.body.slice(0, 140))];
+    const pool = [...QUOTES, ...S.little.map((l) => l.body.slice(0, 140))];
     let i, tries = 0;
     const prev = +(localStorage.getItem('lw_q') || -1);
     do i = Math.floor(Math.random() * pool.length);
@@ -830,26 +824,31 @@ function renderBucket() {
 
 /* ═════ 08 · LITTLE THINGS ═════ */
 let littleTab = '';
+const LEGACY_KINDS = ['funny', 'nickname', 'moment', 'silly', 'like', 'secret']; // loại cũ có sẵn, không còn dùng
+const littleKind = (l) => (LEGACY_KINDS.includes(l.kind) ? '' : (l.kind || '').trim());
+const littleKinds = () => [...new Set(S.little.map(littleKind).filter(Boolean))];
 function openLittleForm(row) {
   formModal({
     title: row ? 'Sửa' : 'Thêm điều nhỏ bé',
-    values: row || { kind: littleTab || 'moment' },
+    values: row ? { ...row, kind: littleKind(row) } : { kind: littleTab },
     fields: [
-      { name: 'kind', label: 'Loại', type: 'select', options: Object.entries(LITTLE).map(([k, [i, n]]) => [k, `${i} ${n}`]) },
+      { name: 'kind', label: 'Nhóm (tự đặt tên, có thể bỏ trống)', ph: 'Ví dụ: tên bạn muốn…', list: littleKinds() },
       { name: 'body', label: 'Nội dung', type: 'textarea', rows: 4, required: true, ph: 'Viết thật tự nhiên nhé…' },
     ],
-    onSubmit: async (v) => { await crud.save('little', row?.id, v); await refresh(() => { renderLittle(); lastQuote = lastQuote; }); },
+    onSubmit: async (v) => { v.kind = (v.kind || '').trim(); await crud.save('little', row?.id, v); await refresh(() => { renderLittle(); lastQuote = lastQuote; }); },
   });
 }
 function renderLittle() {
   $('#little-tools').replaceChildren(addBtn('＋ Thêm điều nhỏ bé', () => openLittleForm()));
-  const list = S.little.filter((l) => !littleTab || l.kind === littleTab);
+  const kinds = littleKinds();
+  if (littleTab && !kinds.includes(littleTab)) littleTab = '';
+  const list = S.little.filter((l) => !littleTab || littleKind(l) === littleTab);
   const b = $('#little-body');
   b.replaceChildren(
-    h('div', { class: 'filters' }, h('div', { class: 'chips' }, h('button', { class: 'chip' + (!littleTab ? ' on' : ''), onclick: () => ((littleTab = ''), renderLittle()) }, 'Tất cả'), Object.entries(LITTLE).map(([k, [i, n]]) => h('button', { class: 'chip' + (littleTab === k ? ' on' : ''), onclick: () => ((littleTab = k), renderLittle()) }, `${i} ${n}`)))),
+    kinds.length ? h('div', { class: 'filters' }, h('div', { class: 'chips' }, h('button', { class: 'chip' + (!littleTab ? ' on' : ''), onclick: () => ((littleTab = ''), renderLittle()) }, 'Tất cả'), kinds.map((k) => h('button', { class: 'chip' + (littleTab === k ? ' on' : ''), onclick: () => ((littleTab = k), renderLittle()) }, k)))) : null,
     list.length
-      ? h('div', { class: 'lt-grid' }, list.map((l) => h('article', { class: 'lt glass reveal' + (l.kind === 'nickname' ? ' nick' : '') },
-          h('div', { class: 'k' }, `${LITTLE[l.kind]?.[0] || ''} ${LITTLE[l.kind]?.[1] || ''}`), h('p', null, l.body),
+      ? h('div', { class: 'lt-grid' }, list.map((l) => h('article', { class: 'lt glass reveal' },
+          littleKind(l) ? h('div', { class: 'k' }, littleKind(l)) : null, h('p', null, l.body),
           h('div', { class: 'by' }, `${nm(l.from_who)} · ${fmtShort(l.created_at.slice(0, 10))}`),
           rowActs(() => openLittleForm(l), async () => (await confirmBox('Xoá mục này?')) && (await crud.del('little', l.id), refresh(renderLittle))))))
       : empty('Những điều nhỏ xíu nhưng đáng nhớ sẽ nằm ở đây.'),
@@ -973,6 +972,7 @@ function openSettings() {
     },
     extra: h('div', { class: 'chips', style: { marginRight: 'auto' } },
       h('button', { type: 'button', class: 'btn ghost sm', onclick: openBgmForm }, '♪ Nhạc nền'),
+      S.shared ? h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => { await api('switch', { method: 'POST', body: { who: partner() } }); location.reload(); } }, `Đổi sang ${nm(partner())}`) : null,
       h('button', { type: 'button', class: 'btn ghost sm danger', onclick: async () => { await api('logout', { method: 'POST' }); location.reload(); } }, 'Đăng xuất')),
   });
 }
